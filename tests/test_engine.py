@@ -11,7 +11,12 @@ from stagehand_core.engine import (
     StagehandEngine,
     WindowInfo,
 )
-from stagehand_core.process_tree import ProcessFamily
+from stagehand_core.process_tree import (
+    ProcInfo,
+    ProcessFamily,
+    build_children_map,
+    resolve_family_for_pid,
+)
 
 
 def make_family(
@@ -210,6 +215,23 @@ class TestStagehandEngine(unittest.TestCase):
             self.assertEqual(reloaded.gaming_freeze_minutes, 12.0)
             self.assertEqual(reloaded.pinned_apps, ["antigravity", "paradev"])
             self.assertEqual(reloaded.pinned_urls, ["youtube.com", "gemini.google.com"])
+
+    def test_gui_app_launched_from_shell_does_not_merge_into_shell_or_terminal(self) -> None:
+        procs = {
+            10: ProcInfo(10, 1, 1, "/usr/bin/ghostty", ("ghostty",)),
+            20: ProcInfo(20, 10, 2, "/usr/bin/bash", ("-bash",)),
+            30: ProcInfo(30, 20, 3, "/usr/bin/chromium", ("chromium",)),
+            31: ProcInfo(31, 30, 4, "/usr/bin/chromium", ("chromium", "--type=renderer")),
+        }
+        children = build_children_map(procs)
+        fam_chrome = resolve_family_for_pid(30, procs, children, protected_pids=set())
+        fam_term = resolve_family_for_pid(10, procs, children, protected_pids=set())
+        self.assertIsNotNone(fam_chrome)
+        self.assertIsNotNone(fam_term)
+        assert fam_chrome is not None and fam_term is not None
+        self.assertEqual(fam_chrome.root_pid, 30)
+        self.assertEqual(sorted(fam_chrome.pids), [30, 31])
+        self.assertEqual(fam_term.root_pid, 10)
 
 
 if __name__ == "__main__":

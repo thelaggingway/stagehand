@@ -47,8 +47,43 @@ INFRASTRUCTURE_NAMES = frozenset(
         "sddm",
         "gdm",
         "greetd",
+        # Shells, multiplexers, and terminals: a GUI app launched from a shell
+        # or terminal must stay its own family rather than merging into the shell.
+        "sh",
+        "bash",
+        "zsh",
+        "fish",
+        "dash",
+        "nu",
+        "tmux",
+        "screen",
+        "sshd",
+        "sshd-session",
+        "sudo",
+        "su",
+        "setsid",
+        "ghostty",
+        "alacritty",
+        "kitty",
+        "foot",
+        "footclient",
+        "wezterm",
+        "herdr",
+        "herdr-app",
+        "konsole",
+        "xterm",
     }
 )
+
+
+def _is_boundary_parent(name: str) -> bool:
+    low = (name or "").strip().lower()
+    if not low:
+        return False
+    # Strip login-shell leading '-' (e.g. '-bash', '-zsh') or sshd argv suffixes
+    low = low.lstrip("-")
+    first = low.split(":", 1)[0].split(" ", 1)[0]
+    return low in INFRASTRUCTURE_NAMES or first in INFRASTRUCTURE_NAMES
 
 _SCOPE_RE = re.compile(r"/(app(?:-[^/]+)?\.scope)$")
 
@@ -208,7 +243,7 @@ def resolve_family_for_pid(
         if parent <= 1 or parent not in procs or parent in seen:
             break
         parent_proc = procs[parent]
-        if parent_proc.basename.lower() in INFRASTRUCTURE_NAMES:
+        if _is_boundary_parent(parent_proc.basename):
             break
         if parent in protected_pids:
             break

@@ -164,29 +164,30 @@ BarWidget {
                             { id: "off", label: "Off" }
                         ]
                         Rectangle {
+                            id: modeBtn
                             required property var modelData
                             readonly property bool active: root.mode === modelData.id
                             height: 24
                             width: modeText.implicitWidth + 14
                             radius: 6
-                            color: active
+                            color: modeBtn.active
                                 ? (modelData.id === "gaming" ? "#e0af68" : "#7aa2f7")
                                 : Qt.rgba(1, 1, 1, 0.08)
 
                             Text {
                                 id: modeText
                                 anchors.centerIn: parent
-                                text: modelData.label
+                                text: modeBtn.modelData.label
                                 font.family: root.bar ? root.bar.fontFamily : ""
                                 font.pixelSize: 11
-                                font.bold: active
-                                color: active ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
+                                font.bold: modeBtn.active
+                                color: modeBtn.active ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
                             }
 
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: if (root.service) root.service.setMode(modelData.id)
+                                onClicked: if (root.service) root.service.setMode(modeBtn.modelData.id)
                             }
                         }
                     }
@@ -216,24 +217,25 @@ BarWidget {
                     }
 
                     Rectangle {
+                        id: mediaToggle
                         readonly property bool on: root.service ? root.service.mediaExempt : true
                         width: 40
                         height: 20
                         radius: 10
-                        color: on ? "#9ece6a" : Qt.rgba(1, 1, 1, 0.16)
+                        color: mediaToggle.on ? "#9ece6a" : Qt.rgba(1, 1, 1, 0.16)
 
                         Text {
                             anchors.centerIn: parent
-                            text: on ? "ON" : "OFF"
+                            text: mediaToggle.on ? "ON" : "OFF"
                             font.pixelSize: 9
                             font.bold: true
-                            color: on ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
+                            color: mediaToggle.on ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
                         }
 
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: if (root.service) root.service.setMediaExempt(!parent.on)
+                            onClicked: if (root.service) root.service.setMediaExempt(!mediaToggle.on)
                         }
                     }
                 }
@@ -302,19 +304,20 @@ BarWidget {
 
                                 // Session-only Exempt toggle (disabled for default terminals)
                                 Rectangle {
+                                    id: appExemptBtn
                                     visible: modelData.exemptReason !== "terminal"
                                     readonly property bool active: !!modelData.sessionExempt || !!modelData.pinned
                                     width: 52
                                     height: 20
                                     radius: 5
-                                    color: active ? "#7aa2f7" : Qt.rgba(1, 1, 1, 0.10)
+                                    color: appExemptBtn.active ? "#7aa2f7" : Qt.rgba(1, 1, 1, 0.10)
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: active ? "Exempt" : "Manage"
+                                        text: appExemptBtn.active ? "Exempt" : "Manage"
                                         font.pixelSize: 10
-                                        font.bold: active
-                                        color: active ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
+                                        font.bold: appExemptBtn.active
+                                        color: appExemptBtn.active ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
                                     }
 
                                     MouseArea {
@@ -326,18 +329,19 @@ BarWidget {
 
                                 // Permanent Pin toggle (saves to stagehand.toml)
                                 Rectangle {
+                                    id: appPinBtn
                                     visible: modelData.exemptReason !== "terminal"
                                     readonly property bool pinned: !!modelData.pinned
                                     width: 24
                                     height: 20
                                     radius: 5
-                                    color: pinned ? "#bb9af7" : Qt.rgba(1, 1, 1, 0.08)
+                                    color: appPinBtn.pinned ? "#bb9af7" : Qt.rgba(1, 1, 1, 0.08)
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: pinned ? "★" : "☆"
+                                        text: appPinBtn.pinned ? "★" : "☆"
                                         font.pixelSize: 11
-                                        color: pinned ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
+                                        color: appPinBtn.pinned ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
                                     }
 
                                     MouseArea {
@@ -427,18 +431,19 @@ BarWidget {
                                 }
 
                                 Rectangle {
+                                    id: urlExemptBtn
                                     readonly property bool active: !!modelData.sessionExempt || !!modelData.pinned
                                     width: 52
                                     height: 20
                                     radius: 5
-                                    color: active ? "#7aa2f7" : Qt.rgba(1, 1, 1, 0.10)
+                                    color: urlExemptBtn.active ? "#7aa2f7" : Qt.rgba(1, 1, 1, 0.10)
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: active ? "Exempt" : "Manage"
+                                        text: urlExemptBtn.active ? "Exempt" : "Manage"
                                         font.pixelSize: 10
-                                        font.bold: active
-                                        color: active ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
+                                        font.bold: urlExemptBtn.active
+                                        color: urlExemptBtn.active ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
                                     }
 
                                     MouseArea {
@@ -449,17 +454,18 @@ BarWidget {
                                 }
 
                                 Rectangle {
+                                    id: urlPinBtn
                                     readonly property bool pinned: !!modelData.pinned
                                     width: 24
                                     height: 20
                                     radius: 5
-                                    color: pinned ? "#bb9af7" : Qt.rgba(1, 1, 1, 0.08)
+                                    color: urlPinBtn.pinned ? "#bb9af7" : Qt.rgba(1, 1, 1, 0.08)
 
                                     Text {
                                         anchors.centerIn: parent
-                                        text: pinned ? "★" : "☆"
+                                        text: urlPinBtn.pinned ? "★" : "☆"
                                         font.pixelSize: 11
-                                        color: pinned ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
+                                        color: urlPinBtn.pinned ? "#1a1b26" : (root.bar ? root.bar.foreground : "white")
                                     }
 
                                     MouseArea {
