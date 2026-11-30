@@ -4,8 +4,8 @@
 
 Everything visible on **any** of your active monitors (or open special workspaces / pinned windows) runs at 100% speed. Everything else automatically steps down through two customizable stages after leaving your visible screens:
 
-1. **Stage 1 — Low-Utilization Mode** (default: **10 min** in Auto, **5 min** in Gaming): caps CPU and I/O via Linux **cgroup v2** (`CPUQuota` / `CPUWeight` / `IOWeight`) + `SCHED_IDLE` / `ionice` fallback, and freezes/discards hidden Chromium tabs by URL. WebSockets, clipboard, and notifications stay alive with **< 1 ms** resume.
-2. **Stage 2 — Deep Freeze** (default: **15 min** in Auto, **12 min** in Gaming): atomically freezes eligible hidden app families via `cgroup.freeze` (or pidfd-verified `SIGSTOP` fallback).
+1. **Stage 1 — Low-Utilization Mode** (default: **10 min** in Auto, **5 min** in Gaming): caps CPU and I/O via Linux **cgroup v2** (`CPUQuota` / `CPUWeight` / `IOWeight`) + `SCHED_IDLE` / `ionice` fallback, and freezes hidden Chromium tabs by URL. WebSockets, clipboard, Wayland pings (no Hyprland ANR popups), and notifications stay alive with **< 1 ms** resume.
+2. **Stage 2 — Deep Freeze** (default: **off** in Auto to avoid Hyprland ANR dialogs; **12 min** in Gaming, or configurable in TOML): atomically freezes eligible hidden app families via `cgroup.freeze` (or pidfd-verified `SIGSTOP` fallback).
 
 Click the **Stagehand** icon in Omarchy's top bar at any time to see every running GUI app, AppImage, and Chromium web app/domain — and **toggle exemptions live** (session-only by default, with a **★ Pin** button to persist to `~/.config/stagehand/stagehand.toml`).
 

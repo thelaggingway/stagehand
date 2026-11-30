@@ -5,11 +5,13 @@
 # stages after leaving all visible screens.
 
 [timers]
-# Auto mode (multi-monitor visibility-aware, two-stage):
-# Stage 1: Low-utilization mode (cgroup v2 CPU/IO cap + SCHED_IDLE fallback)
+# Auto mode (multi-monitor visibility-aware):
+# Stage 1: Low-utilization mode (cgroup v2 CPU/IO cap + SCHED_IDLE + Chromium tab freeze)
 auto_low_util_minutes = 10
-# Stage 2: Deep freeze (cgroup.freeze / SIGSTOP fallback). Set to 0 to disable Stage 2 in Auto mode.
-auto_freeze_minutes = 15
+# Stage 2: Deep freeze (cgroup.freeze / SIGSTOP). Default 0 (off in Auto) so
+# Hyprland's ANR ("not responding") dialog never triggers on frozen windows.
+# Set to e.g. 15 if you disable misc:enable_anr_dialog in Hyprland.
+auto_freeze_minutes = 0
 
 # Gaming mode (customizable! Set either value to 0 for immediate action on entering Gaming mode):
 gaming_low_util_minutes = 5

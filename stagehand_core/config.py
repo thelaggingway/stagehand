@@ -98,7 +98,7 @@ def domain_matches(patterns: list[str], domain: str) -> bool:
 @dataclass
 class Policy:
     auto_low_util_minutes: float = 10.0
-    auto_freeze_minutes: float = 15.0
+    auto_freeze_minutes: float = 0.0
     gaming_low_util_minutes: float = 5.0
     gaming_freeze_minutes: float = 12.0
     cpu_quota_percent: int = 5
@@ -193,7 +193,7 @@ def load_policy(path: Path | None = None) -> Policy:
             timers.get("auto_low_util_minutes", 10), "timers.auto_low_util_minutes", 0
         ),
         auto_freeze_minutes=_as_number(
-            timers.get("auto_freeze_minutes", 15), "timers.auto_freeze_minutes", 0
+            timers.get("auto_freeze_minutes", 0), "timers.auto_freeze_minutes", 0
         ),
         gaming_low_util_minutes=_as_number(
             timers.get("gaming_low_util_minutes", 5),
