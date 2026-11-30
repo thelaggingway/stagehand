@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Io
 import qs.Ui
 import qs.Commons as Commons
 
@@ -8,30 +9,107 @@ BarWidget {
     moduleName: "thelaggingway.stagehand"
     property var shell: null
     property var service: null
+    readonly property string controller: decodeURIComponent(Qt.resolvedUrl("stagehand-service").toString().replace(/^file:\/\//, ""))
+
+    // Local fallback state used when hosted inside a third-party replacement bar
+    // (where Omarchy's security facade intentionally omits serviceFor()).
+    property string _mode: "off"
+    property bool _mediaExempt: true
+    property bool _chromiumConnected: false
+    property var _monitors: []
+    property int _throttledCount: 0
+    property int _frozenCount: 0
+    property var _timers: ({ lowUtilMinutes: 10, freezeMinutes: 15 })
+    property var _apps: []
+    property var _urls: []
+    property string _error: ""
+
+    readonly property bool useDirect: service === null
+    readonly property string mode: service ? service.mode : _mode
+    readonly property bool mediaExempt: service ? service.mediaExempt : _mediaExempt
+    readonly property bool chromiumConnected: service ? service.chromiumConnected : _chromiumConnected
+    readonly property var monitors: service ? service.monitors : _monitors
+    readonly property int throttledCount: service ? service.throttledCount : _throttledCount
+    readonly property int frozenCount: service ? service.frozenCount : _frozenCount
+    readonly property var timers: service ? service.timers : _timers
+    readonly property var apps: service ? service.apps : _apps
+    readonly property var urls: service ? service.urls : _urls
+    readonly property string errorText: service ? service.error : _error
+    readonly property int managedActiveCount: throttledCount + frozenCount
+    readonly property bool showCounts: root.setting("showCounts", true)
+    property bool popoutOpen: false
 
     function resolveService() {
         const s = shell ? shell.serviceFor(moduleName) : (bar && bar.shell ? bar.shell.serviceFor(moduleName) : null);
         if (s) service = s;
     }
 
+    function acceptLocalState(line) {
+        try {
+            const st = JSON.parse(line);
+            _mode = typeof st.mode === "string" ? st.mode : "off";
+            _mediaExempt = st.mediaExempt !== undefined ? !!st.mediaExempt : true;
+            _chromiumConnected = !!st.chromiumConnected;
+            _monitors = Array.isArray(st.monitors) ? st.monitors : [];
+            _throttledCount = Number(st.throttledCount || 0);
+            _frozenCount = Number(st.frozenCount || 0);
+            _timers = st.timers || ({ lowUtilMinutes: 10, freezeMinutes: 15 });
+            _apps = Array.isArray(st.apps) ? st.apps : [];
+            _urls = Array.isArray(st.urls) ? st.urls : [];
+            _error = "";
+        } catch (e) {
+            _error = String(e);
+        }
+    }
+
+    function _runDirect(args) {
+        if (directAction.running) return;
+        _error = "";
+        directAction.command = ["/usr/bin/python3", controller].concat(args);
+        directAction.running = true;
+    }
+
+    function doSetMode(next) {
+        if (service) service.setMode(next);
+        else _runDirect([next]);
+    }
+    function doToggleExempt(targetType, key) {
+        if (service) service.toggleExempt(targetType, key);
+        else _runDirect(["rpc", JSON.stringify({ cmd: "toggle_exempt", targetType: targetType, key: key })]);
+    }
+    function doTogglePin(targetType, key) {
+        if (service) service.togglePin(targetType, key);
+        else _runDirect(["rpc", JSON.stringify({ cmd: "toggle_pin", targetType: targetType, key: key })]);
+    }
+    function doSetMediaExempt(enabled) {
+        if (service) service.setMediaExempt(enabled);
+        else _runDirect(["rpc", JSON.stringify({ cmd: "set_media_exempt", enabled: !!enabled })]);
+    }
+    function doReloadConfig() {
+        if (service) service.reloadConfig();
+        else _runDirect(["rpc", JSON.stringify({ cmd: "reload_config" })]);
+    }
+    function doEditConfig() {
+        if (service) service.editConfig();
+        else _runDirect(["edit-config"]);
+    }
+
     Component.onCompleted: resolveService()
     onShellChanged: resolveService()
     onBarChanged: resolveService()
-    onPopoutOpenChanged: if (popoutOpen && !service) resolveService()
 
-    Timer {
-        interval: 250
-        repeat: true
-        running: root.service === null
-        onTriggered: root.resolveService()
+    Process {
+        id: directObserver
+        command: ["/usr/bin/python3", root.controller, "observe"]
+        running: root.useDirect
+        stdout: SplitParser { onRead: function(line) { root.acceptLocalState(line); } }
+        stderr: SplitParser { onRead: function(line) { root._error = line; } }
     }
 
-    readonly property string mode: service ? service.mode : "off"
-    readonly property int throttledCount: service ? service.throttledCount : 0
-    readonly property int frozenCount: service ? service.frozenCount : 0
-    readonly property int managedActiveCount: throttledCount + frozenCount
-    readonly property bool showCounts: root.setting("showCounts", true)
-    property bool popoutOpen: false
+    Process {
+        id: directAction
+        stderr: SplitParser { onRead: function(line) { root._error = line; } }
+    }
 
     implicitWidth: button.implicitWidth
     implicitHeight: barSize
@@ -76,11 +154,11 @@ BarWidget {
         tooltipText: "Stagehand — " + (root.mode === "auto" ? "Auto (Multi-Monitor)" : root.mode === "gaming" ? "Gaming Mode" : "Off")
             + "\nLow-Util: " + root.throttledCount + " · Frozen: " + root.frozenCount
             + "\nClick: open live exemptions · Right-click: edit config"
-            + (root.service && root.service.error ? "\n" + root.service.error : "")
+            + (root.errorText ? "\n" + root.errorText : "")
 
         onPressed: function(buttonCode) {
             if (buttonCode === Qt.RightButton) {
-                if (root.service) root.service.editConfig();
+                root.doEditConfig();
             } else if (buttonCode === Qt.LeftButton) {
                 root.popoutOpen = !root.popoutOpen;
             }
@@ -160,8 +238,8 @@ BarWidget {
                         font.bold: true
                     }
                     Text {
-                        readonly property int monCount: root.service ? root.service.monitors.length : 0
-                        readonly property var t: root.service ? root.service.timers : ({ lowUtilMinutes: 10, freezeMinutes: 15 })
+                        readonly property int monCount: root.monitors.length
+                        readonly property var t: root.timers
                         text: (monCount > 0 ? monCount + (monCount === 1 ? " screen" : " screens") : "Waiting for Hyprland")
                             + (root.mode !== "off" ? " · " + (t.lowUtilMinutes !== null ? t.lowUtilMinutes + "m low" : "no low") + " / " + (t.freezeMinutes !== null ? t.freezeMinutes + "m freeze" : "no freeze") : " · paused")
                         color: root.bar ? root.bar.foreground : "#a9b1d6"
@@ -204,7 +282,7 @@ BarWidget {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: if (root.service) root.service.setMode(modeBtn.modelData.id)
+                                onClicked: root.doSetMode(modeBtn.modelData.id)
                             }
                         }
                     }
@@ -235,7 +313,7 @@ BarWidget {
 
                     Rectangle {
                         id: mediaToggle
-                        readonly property bool on: root.service ? root.service.mediaExempt : true
+                        readonly property bool on: root.mediaExempt
                         width: 40
                         height: 20
                         radius: 10
@@ -252,7 +330,7 @@ BarWidget {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: if (root.service) root.service.setMediaExempt(!mediaToggle.on)
+                            onClicked: root.doSetMediaExempt(!mediaToggle.on)
                         }
                     }
                 }
@@ -260,7 +338,7 @@ BarWidget {
 
             // Section 1: Running GUI Apps & AppImages
             Text {
-                text: "RUNNING APPS (" + (root.service ? root.service.apps.length : 0) + ")"
+                text: "RUNNING APPS (" + root.apps.length + ")"
                 color: root.bar ? root.bar.foreground : "#a9b1d6"
                 opacity: 0.6
                 font.family: root.bar ? root.bar.fontFamily : ""
@@ -280,7 +358,7 @@ BarWidget {
                     spacing: 4
 
                     Text {
-                        visible: !root.service || root.service.apps.length === 0
+                        visible: root.apps.length === 0
                         text: "No GUI windows detected yet."
                         color: root.bar ? root.bar.foreground : "#a9b1d6"
                         opacity: 0.55
@@ -288,7 +366,7 @@ BarWidget {
                     }
 
                     Repeater {
-                        model: root.service ? root.service.apps : []
+                        model: root.apps
                         Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
@@ -340,7 +418,7 @@ BarWidget {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (root.service) root.service.toggleExempt("app", modelData.key)
+                                        onClicked: root.doToggleExempt("app", modelData.key)
                                     }
                                 }
 
@@ -364,7 +442,7 @@ BarWidget {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (root.service) root.service.togglePin("app", modelData.key)
+                                        onClicked: root.doTogglePin("app", modelData.key)
                                     }
                                 }
                             }
@@ -378,7 +456,7 @@ BarWidget {
                 Layout.fillWidth: true
                 Text {
                     Layout.fillWidth: true
-                    text: "CHROMIUM WEB APPS / URLS (" + (root.service ? root.service.urls.length : 0) + ")"
+                    text: "CHROMIUM WEB APPS / URLS (" + root.urls.length + ")"
                     color: root.bar ? root.bar.foreground : "#a9b1d6"
                     opacity: 0.6
                     font.family: root.bar ? root.bar.fontFamily : ""
@@ -386,8 +464,8 @@ BarWidget {
                     font.bold: true
                 }
                 Text {
-                    text: root.service && root.service.chromiumConnected ? "Companion linked" : "Companion offline"
-                    color: root.service && root.service.chromiumConnected ? "#9ece6a" : "#e0af68"
+                    text: root.chromiumConnected ? "Companion linked" : "Companion offline"
+                    color: root.chromiumConnected ? "#9ece6a" : "#e0af68"
                     font.pixelSize: 10
                 }
             }
@@ -404,8 +482,8 @@ BarWidget {
                     spacing: 4
 
                     Text {
-                        visible: !root.service || root.service.urls.length === 0
-                        text: root.service && root.service.chromiumConnected
+                        visible: root.urls.length === 0
+                        text: root.chromiumConnected
                             ? "No HTTP/HTTPS tabs open."
                             : "Load chromium-companion/ in chrome://extensions for per-URL control."
                         color: root.bar ? root.bar.foreground : "#a9b1d6"
@@ -416,7 +494,7 @@ BarWidget {
                     }
 
                     Repeater {
-                        model: root.service ? root.service.urls : []
+                        model: root.urls
                         Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
@@ -466,7 +544,7 @@ BarWidget {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (root.service) root.service.toggleExempt("url", modelData.domain)
+                                        onClicked: root.doToggleExempt("url", modelData.domain)
                                     }
                                 }
 
@@ -488,7 +566,7 @@ BarWidget {
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (root.service) root.service.togglePin("url", modelData.domain)
+                                        onClicked: root.doTogglePin("url", modelData.domain)
                                     }
                                 }
                             }
@@ -499,8 +577,8 @@ BarWidget {
 
             // Footer: Error message + Config / Reload buttons
             Text {
-                visible: !!(root.service && root.service.error)
-                text: root.service ? root.service.error : ""
+                visible: !!root.errorText
+                text: root.errorText
                 color: "#f7768e"
                 font.pixelSize: 10
                 wrapMode: Text.WordWrap
@@ -534,7 +612,7 @@ BarWidget {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: if (root.service) root.service.reloadConfig()
+                        onClicked: root.doReloadConfig()
                     }
                 }
 
@@ -555,7 +633,7 @@ BarWidget {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             root.popoutOpen = false;
-                            if (root.service) root.service.editConfig();
+                            root.doEditConfig();
                         }
                     }
                 }
