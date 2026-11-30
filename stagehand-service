@@ -1,0 +1,200 @@
+#!/usr/bin/python3
+"""Systemd user-unit controller and live state observer for Stagehand's Service.qml."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from stagehand_core.config import (
+    bundled_config_path,
+    daemon_socket_path,
+    default_user_config_path,
+)
+from stagehand_core.daemon import rpc_call
+
+UNIT = "stagehand.service"
+STAGEHAND_BIN = str(ROOT / "stagehand")
+ENV_PASSTHROUGH = (
+    "WAYLAND_DISPLAY",
+    "DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "XDG_CONFIG_HOME",
+    "HYPRLAND_INSTANCE_SIGNATURE",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "PATH",
+)
+
+
+def unit_active_state() -> str:
+    try:
+        res = subprocess.run(
+            ["systemctl", "--user", "show", "-p", "ActiveState", "--value", UNIT],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        return res.stdout.strip() or "inactive"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def start_unit(mode: str = "auto") -> int:
+    # If already active and reachable, just switch mode over RPC
+    if unit_active_state() == "active":
+        try:
+            resp = rpc_call({"cmd": "set_mode", "mode": mode})
+            if resp.get("ok"):
+                return 0
+        except OSError:
+            pass
+        subprocess.run(["systemctl", "--user", "stop", UNIT], check=False, timeout=5)
+
+    cmd = [
+        "systemd-run",
+        "--user",
+        f"--unit={UNIT}",
+        "--collect",
+        "--description=Stagehand multi-monitor visibility-aware app manager",
+        f"--property=ExecStopPost=/usr/bin/python3 {STAGEHAND_BIN} resume-all",
+        "--property=KillMode=control-group",
+        "--property=TimeoutStopSec=5",
+    ]
+    for key in ENV_PASSTHROUGH:
+        val = os.environ.get(key)
+        if val:
+            cmd.append(f"--setenv={key}={val}")
+    cmd.extend(["--", "/usr/bin/python3", STAGEHAND_BIN, "run", "--mode", mode])
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        print(res.stderr.strip() or "Failed to start stagehand.service", file=sys.stderr)
+        return res.returncode
+    return 0
+
+
+def stop_unit() -> int:
+    subprocess.run(["systemctl", "--user", "stop", UNIT], check=False, timeout=5)
+    subprocess.run(["/usr/bin/python3", STAGEHAND_BIN, "resume-all"], check=False, timeout=5)
+    return 0
+
+
+def edit_config() -> int:
+    user_cfg = default_user_config_path()
+    user_cfg.parent.mkdir(parents=True, exist_ok=True)
+    if not user_cfg.exists():
+        shutil.copy2(bundled_config_path(), user_cfg)
+
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nvim"
+    terminal = os.environ.get("TERMINAL") or shutil.which("xdg-terminal-exec") or shutil.which("ghostty") or shutil.which("alacritty")
+    if shutil.which("xdg-terminal-exec"):
+        subprocess.Popen(["xdg-terminal-exec", editor, str(user_cfg)])
+    elif terminal:
+        subprocess.Popen([terminal, "-e", editor, str(user_cfg)])
+    else:
+        subprocess.Popen(["xdg-open", str(user_cfg)])
+    return 0
+
+
+def observe() -> int:
+    """Stream live state JSON lines to stdout for Service.qml (reconnects cleanly)."""
+    sock_path = daemon_socket_path()
+    last_offline_sent = ""
+
+    while True:
+        if sock_path.exists():
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                    sock.connect(str(sock_path))
+                    sock.sendall(b'{"cmd":"subscribe"}\n')
+                    last_offline_sent = ""
+                    buf = b""
+                    while True:
+                        chunk = sock.recv(65536)
+                        if not chunk:
+                            break
+                        buf += chunk
+                        lines = buf.split(b"\n")
+                        buf = lines.pop()
+                        for raw in lines:
+                            if not raw.strip():
+                                continue
+                            try:
+                                msg = json.loads(raw.decode("utf-8"))
+                            except ValueError:
+                                continue
+                            if msg.get("type") == "state" and isinstance(msg.get("state"), dict):
+                                out = dict(msg["state"])
+                                out["activeState"] = "active"
+                                print(json.dumps(out, separators=(",", ":")), flush=True)
+            except OSError:
+                pass
+
+        # Daemon not connected yet — report unit state and retry shortly
+        u_state = unit_active_state()
+        offline = json.dumps(
+            {
+                "mode": "off",
+                "activeState": u_state,
+                "mediaExempt": True,
+                "chromiumConnected": False,
+                "monitors": [],
+                "throttledCount": 0,
+                "frozenCount": 0,
+                "timers": {"lowUtilMinutes": 10, "freezeMinutes": 15},
+                "apps": [],
+                "urls": [],
+            },
+            separators=(",", ":"),
+        )
+        if offline != last_offline_sent:
+            print(offline, flush=True)
+            last_offline_sent = offline
+        time.sleep(1.0)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("Usage: stagehand-service <observe|auto|gaming|off|edit-config|rpc>", file=sys.stderr)
+        return 2
+    action = sys.argv[1]
+    if action == "observe":
+        return observe()
+    if action in ("auto", "gaming"):
+        return start_unit(action)
+    if action == "off":
+        # Keep daemon running in 'off' mode if active (so popout still shows running apps),
+        # or stop unit if requested via 'stop'.
+        if unit_active_state() == "active":
+            try:
+                resp = rpc_call({"cmd": "set_mode", "mode": "off"})
+                if resp.get("ok"):
+                    return 0
+            except OSError:
+                pass
+        return start_unit("off")
+    if action == "stop":
+        return stop_unit()
+    if action == "edit-config":
+        return edit_config()
+    if action == "rpc" and len(sys.argv) >= 3:
+        payload = json.loads(sys.argv[2])
+        resp = rpc_call(payload)
+        print(json.dumps(resp), flush=True)
+        return 0 if resp.get("ok") else 1
+    print(f"Unknown action: {action}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

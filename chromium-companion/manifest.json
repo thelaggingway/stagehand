@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Stagehand Per-URL Companion",
+  "version": "0.1.0",
+  "description": "Connects Chromium tabs and web apps to the local Stagehand daemon for per-URL freeze/discard and live top-bar exemptions.",
+  "permissions": [
+    "tabs",
+    "nativeMessaging",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

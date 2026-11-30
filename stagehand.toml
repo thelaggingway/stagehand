@@ -1,0 +1,67 @@
+# Stagehand configuration (~/.config/stagehand/stagehand.toml)
+#
+# Everything visible on ANY active monitor workspace (or open special workspace /
+# pinned window) always runs at 100% speed. Hidden apps transition through two
+# stages after leaving all visible screens.
+
+[timers]
+# Auto mode (multi-monitor visibility-aware, two-stage):
+# Stage 1: Low-utilization mode (cgroup v2 CPU/IO cap + SCHED_IDLE fallback)
+auto_low_util_minutes = 10
+# Stage 2: Deep freeze (cgroup.freeze / SIGSTOP fallback). Set to 0 to disable Stage 2 in Auto mode.
+auto_freeze_minutes = 15
+
+# Gaming mode (customizable! Set either value to 0 for immediate action on entering Gaming mode):
+gaming_low_util_minutes = 5
+gaming_freeze_minutes = 12
+
+[throttle]
+# Stage 1 Low-Utilization limits (applied via cgroup v2 when available, plus SCHED_IDLE/ionice):
+# Percentage of a single CPU core allowed while in low-utilization mode (e.g. 5 = 5%).
+cpu_quota_percent = 5
+cpu_weight = 10
+io_weight = 10
+
+# Chromium per-URL companion action when a hidden web app / tab reaches Stage 1 or Stage 2:
+# "freeze"  -> Chromium native lifecycle freeze (fast ~50-150ms resume, keeps DOM in RAM)
+# "discard" -> Chromium native tab discard (frees RAM too, ~1-3s reload on return)
+chromium_low_util_action = "freeze"
+chromium_freeze_action = "discard"
+
+[exemptions]
+# Live audio/mic protection (MPRIS Playing + PipeWire active audio/mic streams).
+# Can also be toggled live from the top-bar popout.
+media_exempt = true
+
+# Only terminals are exempt by default. Every other GUI app (native, Electron,
+# AppImage, Chromium web apps) is managed unless toggled/pinned exempt.
+# Patterns are case-insensitive shell globs matching Hyprland class, executable
+# basename, or AppImage filename.
+terminals = [
+  "ghostty",
+  "com.mitchellh.ghostty",
+  "alacritty",
+  "kitty",
+  "foot",
+  "footclient",
+  "wezterm",
+  "org.wezfurlong.wezterm",
+  "herdr",
+  "herdr-app",
+  "konsole",
+  "gnome-terminal*",
+  "xterm",
+  "urxvt",
+  "st",
+  "rio",
+  "contour",
+  "warp-terminal",
+]
+
+# Permanently pinned app exemptions (also updated automatically when you click
+# the Pin button in the Stagehand top-bar popout).
+pinned_apps = []
+
+# Permanently pinned Chromium URL / domain exemptions (e.g. "youtube.com",
+# "gemini.google.com", "*.figma.com"). Also updated by the Pin button in the popout.
+pinned_urls = []

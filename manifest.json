@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "thelaggingway.stagehand",
+  "name": "Stagehand",
+  "version": "0.1.0",
+  "author": "thelaggingway",
+  "license": "MIT",
+  "description": "Multi-monitor visibility-aware app and Chromium web-app resource manager for Omarchy and Hyprland. Keeps everything visible on your active screens at full speed while automatically stepping hidden apps into low-utilization mode and deep freeze — with a live top-bar popout to toggle or pin exemptions per app and per Chromium URL.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Widget.qml"
+  },
+  "homepage": "https://github.com/thelaggingway/stagehand",
+  "keywords": [
+    "stagehand",
+    "hyprland",
+    "omarchy",
+    "multi-monitor",
+    "power",
+    "cpu",
+    "cgroup",
+    "freeze",
+    "suspend",
+    "throttle",
+    "chromium",
+    "webapps",
+    "appimage",
+    "gaming"
+  ],
+  "barWidget": {
+    "displayName": "Stagehand",
+    "description": "Multi-monitor visibility-aware throttling and freeze controller with per-app and per-URL exemption toggles.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showCounts": true
+    },
+    "schema": [
+      {
+        "key": "showCounts",
+        "type": "boolean",
+        "label": "Show throttled/frozen app count next to icon"
+      }
+    ]
+  }
+}

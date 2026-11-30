@@ -1,0 +1,126 @@
+#!/usr/bin/python3
+"""Chrome Native Messaging host shim bridging Chromium MV3 extension <-> Stagehand daemon socket."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import selectors
+import socket
+import struct
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from stagehand_core.config import daemon_socket_path
+
+
+def write_native_message(payload: dict) -> None:
+    encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    sys.stdout.buffer.write(struct.pack("<I", len(encoded)))
+    sys.stdout.buffer.write(encoded)
+    sys.stdout.buffer.flush()
+
+
+def read_native_message(stdin_fd: int) -> dict | None:
+    header = b""
+    while len(header) < 4:
+        chunk = os.read(stdin_fd, 4 - len(header))
+        if not chunk:
+            return None
+        header += chunk
+    length = struct.unpack("<I", header)[0]
+    if length == 0 or length > 8 * 1024 * 1024:
+        return None
+    body = b""
+    while len(body) < length:
+        chunk = os.read(stdin_fd, length - len(body))
+        if not chunk:
+            return None
+        body += chunk
+    return json.loads(body.decode("utf-8"))
+
+
+def connect_daemon() -> socket.socket | None:
+    path = daemon_socket_path()
+    if not path.exists():
+        return None
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.connect(str(path))
+        sock.sendall(b'{"cmd":"chromium_hello"}\n')
+        sock.setblocking(False)
+        return sock
+    except OSError:
+        return None
+
+
+def main() -> int:
+    stdin_fd = sys.stdin.fileno()
+    daemon_sock = connect_daemon()
+    daemon_buf = b""
+    last_reconnect = 0.0
+
+    with selectors.DefaultSelector() as selector:
+        selector.register(stdin_fd, selectors.EVENT_READ, "stdin")
+        if daemon_sock is not None:
+            selector.register(daemon_sock, selectors.EVENT_READ, "daemon")
+
+        while True:
+            if daemon_sock is None and (time.monotonic() - last_reconnect) >= 2.0:
+                last_reconnect = time.monotonic()
+                daemon_sock = connect_daemon()
+                if daemon_sock is not None:
+                    selector.register(daemon_sock, selectors.EVENT_READ, "daemon")
+                    write_native_message({"type": "daemon_connected", "connected": True})
+
+            events = selector.select(timeout=2.0)
+            for key, _ in events:
+                if key.data == "stdin":
+                    try:
+                        msg = read_native_message(stdin_fd)
+                    except (OSError, ValueError):
+                        return 0
+                    if msg is None:
+                        return 0
+                    if daemon_sock is not None:
+                        try:
+                            daemon_sock.sendall(
+                                (json.dumps(msg, separators=(",", ":")) + "\n").encode("utf-8")
+                            )
+                        except OSError:
+                            selector.unregister(daemon_sock)
+                            daemon_sock.close()
+                            daemon_sock = None
+                            write_native_message({"type": "daemon_connected", "connected": False})
+                elif key.data == "daemon":
+                    try:
+                        chunk = daemon_sock.recv(65536) if daemon_sock else b""
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        if daemon_sock is not None:
+                            selector.unregister(daemon_sock)
+                            daemon_sock.close()
+                            daemon_sock = None
+                        write_native_message({"type": "daemon_connected", "connected": False})
+                        continue
+                    daemon_buf += chunk
+                    lines = daemon_buf.split(b"\n")
+                    daemon_buf = lines.pop()
+                    for raw in lines:
+                        if not raw.strip():
+                            continue
+                        try:
+                            payload = json.loads(raw.decode("utf-8"))
+                            write_native_message(payload)
+                        except ValueError:
+                            continue
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
