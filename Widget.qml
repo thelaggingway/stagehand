@@ -7,7 +7,24 @@ BarWidget {
     id: root
     moduleName: "thelaggingway.stagehand"
     property var shell: null
-    readonly property var service: shell ? shell.serviceFor(moduleName) : (bar && bar.shell ? bar.shell.serviceFor(moduleName) : null)
+    property var service: null
+
+    function resolveService() {
+        const s = shell ? shell.serviceFor(moduleName) : (bar && bar.shell ? bar.shell.serviceFor(moduleName) : null);
+        if (s) service = s;
+    }
+
+    Component.onCompleted: resolveService()
+    onShellChanged: resolveService()
+    onBarChanged: resolveService()
+    onPopoutOpenChanged: if (popoutOpen && !service) resolveService()
+
+    Timer {
+        interval: 250
+        repeat: true
+        running: root.service === null
+        onTriggered: root.resolveService()
+    }
 
     readonly property string mode: service ? service.mode : "off"
     readonly property int throttledCount: service ? service.throttledCount : 0

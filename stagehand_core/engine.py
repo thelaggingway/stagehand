@@ -82,9 +82,15 @@ def _canonical_app_key(family: ProcessFamily, windows: list[WindowInfo]) -> tupl
         key = family.root_name.lower()
         return (key, family.root_name.capitalize(), "browser")
     if family.appimage_name:
-        key = family.appimage_name.lower()
-        display = family.appimage_name.removesuffix(".AppImage").removesuffix(".appimage")
-        return (key, display, "appimage")
+        classes = [w.window_class or w.initial_class for w in windows if (w.window_class or w.initial_class)]
+        if family.appimage_name.lower().endswith(".appimage"):
+            key = family.appimage_name.lower()
+            display = family.appimage_name.removesuffix(".AppImage").removesuffix(".appimage")
+            return (key, display, "appimage")
+        if classes:
+            primary = sorted(set(classes))[0]
+            return (primary.lower(), primary, "appimage")
+        return (family.appimage_name.lower(), family.appimage_name, "appimage")
     # Prefer Hyprland class (cleaner & more recognizable than generic binary names like 'electron')
     classes = [w.window_class or w.initial_class for w in windows if (w.window_class or w.initial_class)]
     if classes:
