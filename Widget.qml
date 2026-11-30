@@ -39,6 +39,14 @@ BarWidget {
     readonly property bool showCounts: root.setting("showCounts", true)
     property bool popoutOpen: false
 
+    function close() {
+        root.popoutOpen = false;
+    }
+
+    function closeForPopoutSwitch() {
+        root.popoutOpen = false;
+    }
+
     function resolveService() {
         const s = shell ? shell.serviceFor(moduleName) : (bar && bar.shell ? bar.shell.serviceFor(moduleName) : null);
         if (s) service = s;
@@ -212,10 +220,10 @@ BarWidget {
         id: popout
         anchorItem: button
         bar: root.bar
+        owner: root
         open: root.popoutOpen
         contentWidth: popout.fittedContentWidth(400, 440)
         contentHeight: popout.fittedContentHeight(panelColumn.implicitHeight, 560)
-        onOpenChanged: if (!open && root.popoutOpen) root.popoutOpen = false
 
         ColumnLayout {
             id: panelColumn
